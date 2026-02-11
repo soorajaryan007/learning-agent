@@ -1,10 +1,17 @@
-import json
 import os
-import random
+import json
+import numpy as np
+from sentence_transformers import SentenceTransformer
+from sklearn.metrics.pairwise import cosine_similarity
 
-class LearningAgent:
-    def __init__(self, memory_file="agent_memory.json"):
+class MLLearningAgent:
+    def __init__(self, memory_file="ml_memory.json"):
         self.memory_file = memory_file
+
+        # ML model that converts text → vector
+        self.model = SentenceTransformer("all-MiniLM-L6-v2")
+
+        # Load memory
         self.memory = self.load_memory()
 
     # -----------------------------
@@ -14,7 +21,7 @@ class LearningAgent:
         if os.path.exists(self.memory_file):
             with open(self.memory_file, "r") as f:
                 return json.load(f)
-        return {}
+        return []
 
     # -----------------------------
     # Save memory
@@ -24,46 +31,52 @@ class LearningAgent:
             json.dump(self.memory, f, indent=4)
 
     # -----------------------------
-    # Respond with best learned answer
+    # Add new training example
     # -----------------------------
-    def respond(self, user_input):
-        if user_input in self.memory:
-            responses = self.memory[user_input]
+    def learn(self, question, answer):
+        embedding = self.model.encode(question).tolist()
 
-            # Choose response with highest score
-            best_response = max(responses, key=lambda r: r["score"])
-
-            print("🤖 Agent (learned):", best_response["text"])
-        else:
-            print("🤖 Agent (new): I don't know yet. Teach me!")
-
-    # -----------------------------
-    # Learn from feedback
-    # -----------------------------
-    def learn(self, user_input, new_response, reward):
-        if user_input not in self.memory:
-            self.memory[user_input] = []
-
-        # Check if response already exists
-        for r in self.memory[user_input]:
-            if r["text"] == new_response:
-                r["score"] += reward
-                self.save_memory()
-                return
-
-        # Add new response with initial reward score
-        self.memory[user_input].append({
-            "text": new_response,
-            "score": reward
+        self.memory.append({
+            "question": question,
+            "answer": answer,
+            "embedding": embedding
         })
 
         self.save_memory()
+        print("✅ Learned semantically (ML-based).")
 
     # -----------------------------
-    # Training Mode
+    # Predict best answer using ML similarity
+    # -----------------------------
+    def respond(self, user_input):
+        if len(self.memory) == 0:
+            print("🤖 I know nothing yet. Teach me first!")
+            return
+
+        user_vec = self.model.encode(user_input)
+
+        # Compare with all stored embeddings
+        stored_vecs = np.array([m["embedding"] for m in self.memory])
+        sims = cosine_similarity([user_vec], stored_vecs)[0]
+
+        best_index = np.argmax(sims)
+        best_score = sims[best_index]
+
+        # Threshold for confidence
+        if best_score < 0.6:
+            print("🤖 I'm not confident. Teach me this one.")
+            return
+
+        best_answer = self.memory[best_index]["answer"]
+
+        print(f"🤖 Agent (ML Answer): {best_answer}")
+        print(f"📌 Similarity Score: {best_score:.2f}")
+
+    # -----------------------------
+    # Training Loop
     # -----------------------------
     def train(self):
-        print("\n🎓 Training Mode Started (type 'exit' to stop)\n")
+        print("\n🎓 ML Learning Agent Started (type 'exit' to stop)\n")
 
         while True:
             user_input = input("You: ")
@@ -73,22 +86,18 @@ class LearningAgent:
 
             self.respond(user_input)
 
-            feedback = input("Was it correct? (yes/no): ")
+            feedback = input("Was it correct? (yes/no): ").lower()
 
-            if feedback.lower() == "yes":
-                print("✅ Good! Reinforcing...\n")
-                self.learn(user_input, self.memory[user_input][0]["text"], reward=1)
+            if feedback == "no":
+                correct = input("Teach correct response: ")
+                self.learn(user_input, correct)
 
-            elif feedback.lower() == "no":
-                correct_answer = input("Teach correct response: ")
-                print("📘 Learning new answer...\n")
-                self.learn(user_input, correct_answer, reward=5)
-
-        print("\n🏁 Training Finished! Agent improved.\n")
+            else:
+                print("✅ Good! Agent is improving.\n")
 
 
 # -----------------------------
-# Run Training
+# Run Agent
 # -----------------------------
-agent = LearningAgent()
+agent = MLLearningAgent()
 agent.train()
