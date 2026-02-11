@@ -1,0 +1,38 @@
+{
+    "what is ai?": {
+        "best_response": "AI is the science of intelligent machines."
+    },
+    "what is ai": {
+        "best_response": "AI is the science of intelligent machines."
+    },
+    "What is AI?": [
+        {
+            "text": "AI is the science of making machines intelligent.",
+            "score": 6
+        }
+    ],
+    "What is Machine Learning?": [
+        {
+            "text": "ML is a subset of AI where systems learn patterns from data.",
+            "score": 5
+        }
+    ],
+    "What is Deep Learning?": [
+        {
+            "text": "Deep learning uses neural networks with many layers.",
+            "score": 5
+        }
+    ],
+    "What is an AI Agent?": [
+        {
+            "text": "An AI agent perceives the environment and takes actions to achieve goals.",
+            "score": 5
+        }
+    ],
+    "What is reinforcement learning?": [
+        {
+            "text": "RL is learning through rewards and punishments.",
+            "score": 5
+        }
+    ]
+}
