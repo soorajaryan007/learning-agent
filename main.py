@@ -1,82 +1,103 @@
-import os
-import json
-import numpy as np
+import weaviate
+from weaviate.classes.config import Configure
 from sentence_transformers import SentenceTransformer
-from sklearn.metrics.pairwise import cosine_similarity
 
-class MLLearningAgent:
-    def __init__(self, memory_file="ml_memory.json"):
-        self.memory_file = memory_file
+client = weaviate.connect_to_local()
 
-        # ML model that converts text → vector
+COLLECTION_NAME = "Memory"
+
+# Reset collection once (optional)
+if COLLECTION_NAME not in client.collections.list_all():
+    client.collections.create(
+        name=COLLECTION_NAME,
+        vectorizer_config=Configure.Vectorizer.none()
+    )
+
+memory = client.collections.get(COLLECTION_NAME)
+
+
+class EditableLearningAgent:
+    def __init__(self):
         self.model = SentenceTransformer("all-MiniLM-L6-v2")
 
-        # Load memory
-        self.memory = self.load_memory()
+    # -----------------------------
+    # Find closest memory object
+    # -----------------------------
+    def search(self, user_input):
+        query_vector = self.model.encode(user_input).tolist()
+
+        results = memory.query.near_vector(
+            near_vector=query_vector,
+            limit=1
+        )
+
+        if len(results.objects) == 0:
+            return None
+
+        return results.objects[0]
 
     # -----------------------------
-    # Load memory
-    # -----------------------------
-    def load_memory(self):
-        if os.path.exists(self.memory_file):
-            with open(self.memory_file, "r") as f:
-                return json.load(f)
-        return []
-
-    # -----------------------------
-    # Save memory
-    # -----------------------------
-    def save_memory(self):
-        with open(self.memory_file, "w") as f:
-            json.dump(self.memory, f, indent=4)
-
-    # -----------------------------
-    # Add new training example
-    # -----------------------------
-    def learn(self, question, answer):
-        embedding = self.model.encode(question).tolist()
-
-        self.memory.append({
-            "question": question,
-            "answer": answer,
-            "embedding": embedding
-        })
-
-        self.save_memory()
-        print("✅ Learned semantically (ML-based).")
-
-    # -----------------------------
-    # Predict best answer using ML similarity
+    # Respond
     # -----------------------------
     def respond(self, user_input):
-        if len(self.memory) == 0:
-            print("🤖 I know nothing yet. Teach me first!")
-            return
+        obj = self.search(user_input)
 
-        user_vec = self.model.encode(user_input)
+        if obj is None:
+            print("🤖 I don't know yet.")
+            return None
 
-        # Compare with all stored embeddings
-        stored_vecs = np.array([m["embedding"] for m in self.memory])
-        sims = cosine_similarity([user_vec], stored_vecs)[0]
+        print("\n🤖 Agent Answer:", obj.properties["answer"])
+        return obj
 
-        best_index = np.argmax(sims)
-        best_score = sims[best_index]
+    # -----------------------------
+    # Learn / Update
+    # -----------------------------
+    def learn(self, question, answer):
+        existing = self.search(question)
 
-        # Threshold for confidence
-        if best_score < 0.6:
-            print("🤖 I'm not confident. Teach me this one.")
-            return
+        vector = self.model.encode(question).tolist()
 
-        best_answer = self.memory[best_index]["answer"]
+        if existing:
+            print("⚠️ I already know something similar.")
+            print("Old Answer:", existing.properties["answer"])
 
-        print(f"🤖 Agent (ML Answer): {best_answer}")
-        print(f"📌 Similarity Score: {best_score:.2f}")
+            choice = input("Do you want to update it? (yes/no): ")
+
+            if choice.lower() == "yes":
+                memory.data.update(
+                    uuid=existing.uuid,
+                    properties={"question": question, "answer": answer},
+                    vector=vector
+                )
+                print("✅ Updated memory!")
+            else:
+                print("❌ Kept old answer.")
+
+        else:
+            memory.data.insert(
+                properties={"question": question, "answer": answer},
+                vector=vector
+            )
+            print("✅ Learned new memory!")
+
+    # -----------------------------
+    # Forget memory
+    # -----------------------------
+    def forget(self, question):
+        obj = self.search(question)
+
+        if obj:
+            memory.data.delete_by_id(obj.uuid)
+            print("🗑️ Memory deleted!")
+        else:
+            print("❌ Nothing found to delete.")
 
     # -----------------------------
     # Training Loop
     # -----------------------------
     def train(self):
-        print("\n🎓 ML Learning Agent Started (type 'exit' to stop)\n")
+        print("\n🎓 Editable ML Agent Started")
+        print("Commands: exit | forget <question>\n")
 
         while True:
             user_input = input("You: ")
@@ -84,20 +105,28 @@ class MLLearningAgent:
             if user_input.lower() == "exit":
                 break
 
-            self.respond(user_input)
+            # Forget command
+            if user_input.lower().startswith("forget"):
+                q = user_input.replace("forget", "").strip()
+                self.forget(q)
+                continue
 
-            feedback = input("Was it correct? (yes/no): ").lower()
+            obj = self.respond(user_input)
 
-            if feedback == "no":
+            if obj is None:
                 correct = input("Teach correct response: ")
                 self.learn(user_input, correct)
 
             else:
-                print("✅ Good! Agent is improving.\n")
+                feedback = input("Is this correct? (yes/no): ")
+                if feedback.lower() == "no":
+                    correct = input("Teach correct response: ")
+                    self.learn(user_input, correct)
+
+        print("\n🏁 Training Finished!")
 
 
-# -----------------------------
-# Run Agent
-# -----------------------------
-agent = MLLearningAgent()
+agent = EditableLearningAgent()
 agent.train()
+
+client.close()
